@@ -28,6 +28,17 @@ using static GreenLumaCommon.GreenLuma;
 
 namespace SteamEmuUtility
 {
+    public class AlwaysGbeState
+    {
+        public bool IncludeLibraryPluginAction { get; set; }
+        public List<bool> GameActionsIsPlayAction { get; set; }
+
+        public AlwaysGbeState()
+        {
+            GameActionsIsPlayAction = new List<bool>();
+        }
+    }
+
     public class SteamEmuUtility : GenericPlugin
     {
         private static readonly ILogger logger = LogManager.GetLogger();
@@ -55,9 +66,130 @@ namespace SteamEmuUtility
                 HasSettings = true
             };
         }
+
+        private string AlwaysGbeStatePath => Path.Combine(GetPluginUserDataPath(), "AlwaysGbe.json");
+
+        private Dictionary<string, AlwaysGbeState> LoadAlwaysGbeStates()
+        {
+            string path = AlwaysGbeStatePath;
+            if (!FileSystem.FileExists(path))
+            {
+                return new Dictionary<string, AlwaysGbeState>();
+            }
+
+            try
+            {
+                return Serialization.FromJsonFile<Dictionary<string, AlwaysGbeState>>(path)
+                    ?? new Dictionary<string, AlwaysGbeState>();
+            }
+            catch
+            {
+                return new Dictionary<string, AlwaysGbeState>();
+            }
+        }
+
+        private void SaveAlwaysGbeStates(Dictionary<string, AlwaysGbeState> states)
+        {
+            FileSystem.WriteStringToFileSafe(AlwaysGbeStatePath, Serialization.ToJson(states, true));
+        }
+
+        private void SuppressDefaultPlayActions(Game game)
+        {
+            game.IncludeLibraryPluginAction = false;
+
+            if (game.GameActions != null)
+            {
+                foreach (var action in game.GameActions)
+                {
+                    action.IsPlayAction = false;
+                }
+            }
+        }
+
+        private void SetAlwaysGbe(IEnumerable<Game> games, bool enable)
+        {
+            var gameList = games.ToList();
+            var states = LoadAlwaysGbeStates();
+
+            foreach (var game in gameList)
+            {
+                string key = game.Id.ToString();
+
+                if (enable)
+                {
+                    if (!states.ContainsKey(key))
+                    {
+                        states[key] = new AlwaysGbeState
+                        {
+                            IncludeLibraryPluginAction = game.IncludeLibraryPluginAction,
+                            GameActionsIsPlayAction = game.GameActions == null
+                                ? new List<bool>()
+                                : game.GameActions.Select(a => a.IsPlayAction).ToList()
+                        };
+                    }
+
+                    Goldberg.AddGoldbergFeature(new List<Game> { game }, PlayniteApi);
+                    PlayniteUtilities.AddFeatures(new List<Game> { game }, Goldberg.AlwaysFeature(PlayniteApi));
+                    SuppressDefaultPlayActions(game);
+                    PlayniteApi.Database.Games.Update(game);
+                }
+                else
+                {
+                    AlwaysGbeState state;
+                    if (states.TryGetValue(key, out state))
+                    {
+                        game.IncludeLibraryPluginAction = state.IncludeLibraryPluginAction;
+                        if (game.GameActions != null)
+                        {
+                            for (int i = 0; i < game.GameActions.Count && i < state.GameActionsIsPlayAction.Count; i++)
+                            {
+                                game.GameActions[i].IsPlayAction = state.GameActionsIsPlayAction[i];
+                            }
+                        }
+                        states.Remove(key);
+                    }
+
+                    PlayniteUtilities.RemoveFeatures(new List<Game> { game }, Goldberg.AlwaysFeature(PlayniteApi));
+                    PlayniteApi.Database.Games.Update(game);
+                }
+            }
+
+            SaveAlwaysGbeStates(states);
+        }
+
+        private GameMenuItem GetAlwaysGbeMenuItem(IEnumerable<Game> games)
+        {
+            var gameList = games.ToList();
+            bool allAlways = gameList.Count > 0
+                && gameList.All(g => PlayniteUtilities.HasFeature(g, Goldberg.AlwaysGbeFeature));
+
+            return new GameMenuItem
+            {
+                Icon = allAlways ? "SEU_DisallowIco" : "SEU_CheckIco",
+                Description = ResourceProvider.GetString(
+                    allAlways ? "LOCSEU_DisableAlwaysRunWithGbe" : "LOCSEU_AlwaysRunWithGbe"),
+                MenuSection = "Goldberg",
+                Action = (a) =>
+                {
+                    SetAlwaysGbe(gameList, !allAlways);
+                    string resource = allAlways
+                        ? "LOCSEU_AlwaysGbeDisabled"
+                        : "LOCSEU_AlwaysGbeEnabled";
+                    PlayniteApi.Dialogs.ShowMessage(
+                        string.Format(ResourceProvider.GetString(resource), gameList.Count),
+                        "Steam Emu Utility");
+                }
+            };
+        }
+
         public override IEnumerable<PlayController> GetPlayActions(GetPlayActionsArgs args)
         {
             Game game = args.Game;
+
+            if (PlayniteUtilities.HasFeature(game, Goldberg.AlwaysGbeFeature))
+            {
+                SuppressDefaultPlayActions(game);
+            }
 
             bool isGameSteamGameOrHasGoldbergFeature = Steam.IsGameSteamGameOrHasGoldbergFeature(game);
 
@@ -121,18 +253,14 @@ namespace SteamEmuUtility
         }
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
-            var steamGame = args.Games.Where(x => x.IsInstalled && Steam.IsGameSteamGame(x));
+            var steamGame = args.Games
+                .Where(x => x.IsInstalled && Steam.IsGameSteamGame(x))
+                .ToList();
             int steamGameCount = steamGame.Count();
 
             var otherSteamLinkedGame = args.Games
                 .Where(x => x.IsInstalled && !Steam.IsGameSteamGame(x) && Steam.IsGameSteamLinked(x))
-                .Select(x =>
-                {
-                    var clone = Serialization.GetClone(x);
-                    clone.GameId = Steam.GetGameSteamAppIdFromLink(x);
-                    return clone;
-                })
-                .Where(x => x.GameId != string.Empty);
+                .ToList();
             int otherSteamLinkedGameCount = otherSteamLinkedGame.Count();
 
             // Doesn't allow mixing genuine + other steam games
@@ -158,10 +286,12 @@ namespace SteamEmuUtility
                     MenuSection = "Goldberg",
                     Action = (a) =>
                     {
+                        SetAlwaysGbe(otherSteamLinkedGame, false);
                         int count = Goldberg.RemoveGoldbergFeature(otherSteamLinkedGame, PlayniteApi);
                         PlayniteApi.Dialogs.ShowMessage(string.Format(ResourceProvider.GetString("LOCSEU_RemoveGoldbergFeature"), count), "Steam Emu Utility");
                     }
                 };
+                yield return GetAlwaysGbeMenuItem(otherSteamLinkedGame);
                 yield return new GameMenuItem
                 {
                     Icon = "SEU_DeleteIco",
@@ -234,10 +364,12 @@ namespace SteamEmuUtility
                     MenuSection = "Goldberg",
                     Action = (a) =>
                     {
+                        SetAlwaysGbe(steamGame, false);
                         int count = Goldberg.RemoveGoldbergFeature(steamGame, PlayniteApi);
                         PlayniteApi.Dialogs.ShowMessage(string.Format(ResourceProvider.GetString("LOCSEU_RemoveGoldbergFeature"), count), "Steam Emu Utility");
                     }
                 };
+                yield return GetAlwaysGbeMenuItem(steamGame);
                 yield return new GameMenuItem
                 {
                     Icon = "SEU_DeleteIco",
@@ -783,7 +915,8 @@ namespace SteamEmuUtility
                                                                                    regexPattern,
                                                                                    RegexOptions.IgnoreCase);
 
-                        GreenLumaTasks.StartGreenLumaJob(PlayniteApi, new List<string> { game.GameId }, greenlumaFiles);
+                        string appid = Steam.GetEmuAppId(game);
+                        GreenLumaTasks.StartGreenLumaJob(PlayniteApi, new List<string> { appid }, greenlumaFiles);
                         return;
                     }
 

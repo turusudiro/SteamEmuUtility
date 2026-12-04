@@ -165,6 +165,10 @@ berguna jika Anda hanya memiliki aksi bermain satu-satunya di game perpustakaan 
     <sys:String x:Key="LOCSEU_FamilyMode">Mode Keluarga</sys:String>
     <sys:String x:Key="LOCSEU_EnableGoldberg">Aktifkan Goldberg</sys:String>
     <sys:String x:Key="LOCSEU_DisableGoldberg">Nonaktifkan Goldberg</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysRunWithGbe">Selalu jalankan dengan gbe</sys:String>
+    <sys:String x:Key="LOCSEU_DisableAlwaysRunWithGbe">Nonaktifkan selalu jalankan dengan gbe</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysGbeEnabled">Mengatur {0} game agar selalu dijalankan dengan gbe</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysGbeDisabled">Menonaktifkan selalu jalankan dengan gbe untuk {0} game</sys:String>
     <sys:String x:Key="LOCSEU_EnableGreenLuma">Aktifkan GreenLuma</sys:String>
     <sys:String x:Key="LOCSEU_DisableGreenLuma">Nonaktifkan GreenLuma</sys:String>
     <sys:String x:Key="LOCSEU_MenuUnlockAll">Buka semua game Steam yang terinstal</sys:String>

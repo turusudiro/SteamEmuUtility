@@ -64,11 +64,14 @@ namespace GoldbergCommon
             var goldbergGames = new List<GoldbergGame>();
             foreach (var game in games)
             {
-                string goldbergPath = GetGoldbergAppData();
-                string gameSettingsPath = Path.Combine(pluginPath, "GamesInfo", game.GameId);
+                string appid = Steam.GetEmuAppId(game);
+                string gameSettingsPath = Path.Combine(pluginPath, "GamesInfo", appid);
                 string gameSteamSettingsPath = Path.Combine(gameSettingsPath, "steam_settings");
 
-                var goldbergGame = new GoldbergGame(game, gameSettingsPath, gameSteamSettingsPath);
+                var goldbergGame = new GoldbergGame(game, gameSettingsPath, gameSteamSettingsPath)
+                {
+                    Appid = appid
+                };
                 goldbergGames.Add(goldbergGame);
             }
             return goldbergGames;
@@ -84,9 +87,10 @@ namespace GoldbergCommon
             {
                 foreach (var game in games)
                 {
-                    string goldbergGameDataPath = Path.Combine(goldbergPath, game.GameId);
+                    string appid = Steam.GetEmuAppId(game);
+                    string goldbergGameDataPath = Path.Combine(goldbergPath, appid);
                     string AchievementGameJSONPath = Path.Combine(goldbergGameDataPath, "achievements.json");
-                    string AchievementDBPath = Path.Combine(achievementWatcherDir, "steam_cache", "data", $"{game.GameId}.db");
+                    string AchievementDBPath = Path.Combine(achievementWatcherDir, "steam_cache", "data", $"{appid}.db");
                     try
                     {
                         FileSystem.DeleteFile(AchievementGameJSONPath);
