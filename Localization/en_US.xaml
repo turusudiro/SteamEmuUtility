@@ -164,6 +164,10 @@ useful if you only have single play action in Steam library game</sys:String>
     <sys:String x:Key="LOCSEU_FamilyMode">Family Mode</sys:String>
     <sys:String x:Key="LOCSEU_EnableGoldberg">Enable Goldberg</sys:String>
     <sys:String x:Key="LOCSEU_DisableGoldberg">Disable Goldberg</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysRunWithGbe">Always run with gbe</sys:String>
+    <sys:String x:Key="LOCSEU_DisableAlwaysRunWithGbe">Disable always run with gbe</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysGbeEnabled">Configured {0} games to always run with gbe</sys:String>
+    <sys:String x:Key="LOCSEU_AlwaysGbeDisabled">Disabled always run with gbe for {0} games</sys:String>
     <sys:String x:Key="LOCSEU_EnableGreenLuma">Enable GreenLuma</sys:String>
     <sys:String x:Key="LOCSEU_DisableGreenLuma">Disable GreenLuma</sys:String>
     <sys:String x:Key="LOCSEU_MenuUnlockAll">Unlock all installed Steam games</sys:String>

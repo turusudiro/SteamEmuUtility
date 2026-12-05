@@ -232,6 +232,23 @@ namespace SteamCommon
             return game.PluginId == steamPluginId;
         }
         /// <summary>
+        /// Gets the Steam AppID to use for emulator configuration without changing the game's GameId.
+        /// </summary>
+        /// <param name="game">The game to get the AppID for.</param>
+        /// <returns>
+        /// Steam AppID from the Steam library game, or from the linked Steam store/community URL.
+        /// </returns>
+        public static string GetEmuAppId(Game game)
+        {
+            if (IsGameSteamGame(game))
+            {
+                return game.GameId;
+            }
+
+            var appId = GetGameSteamAppIdFromLink(game);
+            return string.IsNullOrEmpty(appId) ? game.GameId : appId;
+        }
+        /// <summary>
         /// Checks if the game is Steam game or has enabled goldberg feature.
         /// </summary>
         /// <param name="game">The game to check</param>

@@ -13,6 +13,7 @@ namespace GoldbergCommon
     {
         private static readonly ILogger logger = LogManager.GetLogger();
         public const string GoldbergFeature = "[SEU] Goldberg";
+        public const string AlwaysGbeFeature = "[SEU] Always GBE";
         public static string GetAchievementWatcherAppData()
         {
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Achievement Watcher");
@@ -57,16 +58,33 @@ namespace GoldbergCommon
                 GreenLuma.DLCFeature(playniteAPI),
             };
             PlayniteUtilities.RemoveFeatures(games, removefeature);
+            int count = PlayniteUtilities.AddFeatures(games, Feature(playniteAPI));
 
-            return PlayniteUtilities.AddFeatures(games, Feature(playniteAPI));
+            foreach (var game in games)
+            {
+                playniteAPI.Database.Games.Update(game);
+            }
+
+            return count;
         }
         public static int RemoveGoldbergFeature(IEnumerable<Game> games, IPlayniteAPI playniteAPI)
         {
-            return PlayniteUtilities.RemoveFeatures(games, Feature(playniteAPI));
+            int count = PlayniteUtilities.RemoveFeatures(games, Feature(playniteAPI));
+
+            foreach (var game in games)
+            {
+                playniteAPI.Database.Games.Update(game);
+            }
+
+            return count;
         }
         public static GameFeature Feature(IPlayniteAPI PlayniteApi)
         {
             return PlayniteApi.Database.Features.Add(GoldbergFeature);
+        }
+        public static GameFeature AlwaysFeature(IPlayniteAPI PlayniteApi)
+        {
+            return PlayniteApi.Database.Features.Add(AlwaysGbeFeature);
         }
     }
 }
