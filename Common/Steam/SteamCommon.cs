@@ -200,8 +200,12 @@ namespace SteamCommon
         /// </returns>
         public static string GetGameSteamAppIdFromLink(Game game)
         {
-            var match = game.Links.FirstOrDefault(l => appIdPattern.IsMatch(l.Url));
             var appId = string.Empty;
+            if (game.Links == null)
+            {
+                return appId;
+            }
+            var match = game.Links.FirstOrDefault(l => appIdPattern.IsMatch(l.Url));
             if (match != null)
             {
                 appId = appIdPattern.Match(match.Url).Groups[1].Value;
