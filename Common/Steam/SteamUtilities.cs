@@ -11,6 +11,8 @@ namespace SteamCommon
 {
     public class SteamUtilities
     {
+        private static readonly ILogger logger = LogManager.GetLogger();
+
         public static IEnumerable<Listing> GetAppStoreInfoByName(string name)
         {
             string gameName = name;
@@ -37,13 +39,13 @@ namespace SteamCommon
             string gameName = string.Empty;
 
             var appdetailsdlc = SteamAppDetails.GetAppDetailsStore(appid);
-            if (appdetailsdlc.Success)
+            if (appdetailsdlc?.Success == true)
             {
-                if (!string.IsNullOrEmpty(appdetailsdlc?.Data?.Name))
+                if (!string.IsNullOrEmpty(appdetailsdlc.Data?.Name))
                 {
-                    gameName = appdetailsdlc?.Data?.Name;
+                    gameName = appdetailsdlc.Data.Name;
                 }
-                if (appdetailsdlc?.Data?.DLC?.Count >= 1)
+                if (appdetailsdlc.Data?.DLC?.Count >= 1)
                 {
                     DLCs.AddMissing(appdetailsdlc.Data.DLC.Select(x => uint.Parse(x)));
                     addedCount = DLCs.Count;
@@ -52,8 +54,19 @@ namespace SteamCommon
             }
 
             uint uintAppid = uint.Parse(appid);
-            var PICS = steam.GetAppInfo(uintAppid);
-            var app = ParsePICSProductInfo(PICS[uintAppid].KeyValues);
+            App app = null;
+            try
+            {
+                var PICS = steam.GetAppInfo(uintAppid);
+                if (PICS != null && PICS.TryGetValue(uintAppid, out var productInfo))
+                {
+                    app = ParsePICSProductInfo(productInfo.KeyValues);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"Steam PICS lookup failed for {appid}, falling back to steamcmd.net.");
+            }
 
             if (app == null)
             {
@@ -108,7 +121,15 @@ namespace SteamCommon
             var applist = new List<App>();
             HashSet<uint> appidsSet = new HashSet<uint>(appids);
 
-            Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> PICSProductInfo = steam.GetAppInfo(appids);
+            Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> PICSProductInfo = null;
+            try
+            {
+                PICSProductInfo = steam.GetAppInfo(appids);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Steam PICS lookup failed, falling back to steamcmd.net.");
+            }
 
             if (PICSProductInfo != null)
             {
@@ -155,19 +176,22 @@ namespace SteamCommon
         public static App GetApp(uint appid, SteamService steam)
         {
             App app = null;
-            var pics = steam.GetAppInfo(appid);
-
-            if (pics != null)
+            try
             {
-                app = ParsePICSProductInfo(pics[appid].KeyValues);
-                if (app != null)
+                var pics = steam.GetAppInfo(appid);
+                if (pics != null && pics.TryGetValue(appid, out var productInfo))
                 {
-                    return app;
+                    app = ParsePICSProductInfo(productInfo.KeyValues);
                 }
-                else
-                {
-                    app = SteamCMDApi.GetAppInfo(appid.ToString());
-                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"Steam PICS lookup failed for {appid}, falling back to steamcmd.net.");
+            }
+
+            if (app == null)
+            {
+                app = SteamCMDApi.GetAppInfo(appid.ToString());
             }
             return app;
         }

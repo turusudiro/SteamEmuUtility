@@ -67,6 +67,12 @@ namespace GoldbergCommon
                 steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
             }, progressOptions);
 
+            if (game.AppInfo == null)
+            {
+                PlayniteApi.Dialogs.ShowErrorMessage(ResourceProvider.GetString("LOCSEU_ConnectionUnavailable"));
+                return;
+            }
+
             progressOptions.Cancelable = true;
 
             PlayniteApi.Dialogs.ActivateGlobalProgress(async (progress) =>
