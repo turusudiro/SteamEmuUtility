@@ -302,6 +302,19 @@ namespace SteamEmuUtility
                         GoldbergTasks.ResetAchievementFile(otherSteamLinkedGame, PlayniteApi);
                     }
                 };
+                if (otherSteamLinkedGameCount == 1)
+                {
+                    yield return new GameMenuItem
+                    {
+                        Icon = "SEU_ModIcon",
+                        Description = ResourceProvider.GetString("LOCSEU_GBOpenModManager"),
+                        MenuSection = "Goldberg",
+                        Action = (a) =>
+                        {
+                            ShowGoldbergModManager(otherSteamLinkedGame.FirstOrDefault());
+                        }
+                    };
+                }
                 yield return new GameMenuItem
                 {
                     Icon = "SEU_SettingIco",
@@ -317,19 +330,6 @@ namespace SteamEmuUtility
                         ShowGoldbergConfig(otherSteamLinkedGame);
                     }
                 };
-                if (otherSteamLinkedGameCount == 1)
-                {
-                    yield return new GameMenuItem
-                    {
-                        Icon = "SEU_ModIcon",
-                        Description = ResourceProvider.GetString("LOCSEU_GBOpenModManager"),
-                        MenuSection = "Goldberg",
-                        Action = (a) =>
-                        {
-                            ShowGoldbergModManager(otherSteamLinkedGame.FirstOrDefault());
-                        }
-                    };
-                }
             }
 
             if (steamGameCount == 1)
@@ -380,6 +380,19 @@ namespace SteamEmuUtility
                         GoldbergTasks.ResetAchievementFile(steamGame, PlayniteApi);
                     }
                 };
+                if (steamGameCount == 1)
+                {
+                    yield return new GameMenuItem
+                    {
+                        Icon = "SEU_ModIcon",
+                        Description = ResourceProvider.GetString("LOCSEU_GBOpenModManager"),
+                        MenuSection = "Goldberg",
+                        Action = (a) =>
+                        {
+                            ShowGoldbergModManager(steamGame.FirstOrDefault());
+                        }
+                    };
+                }
                 yield return new GameMenuItem
                 {
                     Icon = "SEU_SettingIco",
@@ -395,19 +408,6 @@ namespace SteamEmuUtility
                         ShowGoldbergConfig(steamGame);
                     }
                 };
-                if (steamGameCount == 1)
-                {
-                    yield return new GameMenuItem
-                    {
-                        Icon = "SEU_ModIcon",
-                        Description = ResourceProvider.GetString("LOCSEU_GBOpenModManager"),
-                        MenuSection = "Goldberg",
-                        Action = (a) =>
-                        {
-                            ShowGoldbergModManager(steamGame.FirstOrDefault());
-                        }
-                    };
-                }
                 yield return new GameMenuItem
                 {
                     Icon = "SEU_CheckIco",
