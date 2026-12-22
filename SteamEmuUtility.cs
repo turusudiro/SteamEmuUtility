@@ -756,12 +756,8 @@ namespace SteamEmuUtility
                             Action<string> progressUpdateHandler = (a) => progress.Text = a;
 
                             steam.Callbacks.OnProgressUpdate += progressUpdateHandler;
-                            progress.CancelToken.Register(() =>
-                            {
-                                steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
-                                steam.Dispose();
-                                return;
-                            });
+                            steam.Callbacks.SetCancelToken(progress.CancelToken);
+                            progress.CancelToken.Register(steam.Callbacks.InvokeCancel);
                             GreenLumaGenerator.GenerateDLC(game, steam, progress, settings.Settings.SteamWebApi, pluginPath);
                         }, new GlobalProgressOptions("Steam Emu Utility", true));
                     }

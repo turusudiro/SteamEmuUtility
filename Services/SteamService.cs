@@ -46,7 +46,7 @@ namespace SteamCommon
                     Callbacks.OnProgressUpdate -= Callbacks.InvokeProgressUpdate;
                     Callbacks.OnLoggedOn -= Callbacks.InvokeLoggedOn;
                     Callbacks.OnAppCallback -= Callbacks.InvokeAppCallback;
-
+                    Callbacks.OnCancel -= OnCanceled;
                     Callbacks = null;
                 }
 
@@ -67,26 +67,29 @@ namespace SteamCommon
         public SteamService()
         {
             Callbacks = new SteamCallback();
-
-            steamClient = new SteamClient();
+            
+            steamClient = new SteamClient(System.Net.Sockets.ProtocolType.Udp);
             steamApps = steamClient.GetHandler<SteamApps>();
             steamUser = steamClient.GetHandler<SteamUser>();
             manager = new CallbackManager(steamClient);
-            manager.Subscribe<SteamClient.ConnectedCallback>(callback =>
+            var connectedCallback = manager.Subscribe<SteamClient.ConnectedCallback>(callback =>
             {
                 OnConnected(callback);
             });
-            manager.Subscribe<SteamClient.DisconnectedCallback>(callback =>
+            var disconnectedCallback = manager.Subscribe<SteamClient.DisconnectedCallback>(callback =>
             {
                 OnDisconnected(callback);
             });
-            manager.Subscribe<SteamUser.LoggedOnCallback>(callback =>
+            var loggedOnCallback = manager.Subscribe<SteamUser.LoggedOnCallback>(callback =>
             {
                 OnLoggedOn(callback);
             });
+
+            Callbacks.OnCancel += OnCanceled;
         }
         public void AnonymousLogin(int timeoutSeconds = DefaultSteamTimeoutSeconds)
         {
+            Callbacks.CancelToken.ThrowIfCancellationRequested();
             if (loggedOn)
             {
                 return;
@@ -118,7 +121,7 @@ namespace SteamCommon
                 throw new TimeoutException("Unable to connect to Steam.");
             }
 
-            steamUser.LogOnAnonymous(new SteamUser.AnonymousLogOnDetails());
+            steamUser.LogOnAnonymous();
 
             Callbacks.InvokeProgressUpdate(ResourceProvider.GetResource("LOCSEU_SteamAnonymousLogging").ToString());
             stopwatch.Restart();
@@ -141,16 +144,28 @@ namespace SteamCommon
             }
 
             Callbacks.InvokeProgressUpdate($"{ResourceProvider.GetString("LOCSEU_Downloading")} publisedfileid {publishedfileid}");
+            var token = Callbacks.CancelToken;
             try
             {
-                PublishedFileID req = new PublishedFileID(publishedfileid);
                 var pubFileRequest = new CPublishedFile_GetDetails_Request();
-                pubFileRequest.publishedfileids.Add(req);
-                SteamUnifiedMessages.UnifiedService<IPublishedFile> steamPublishedFile = steamClient.GetHandler<SteamUnifiedMessages>().CreateService<IPublishedFile>();
-                var publishedFileDetails = steamPublishedFile.SendMessage(x => x.GetDetails(pubFileRequest)).ToTask().Result.GetDeserializedResponse<CPublishedFile_GetDetails_Response>().publishedfiledetails;
-                return publishedFileDetails.FirstOrDefault();
+                pubFileRequest.publishedfileids.Add(publishedfileid);
+                var service = steamClient.GetHandler<SteamUnifiedMessages>().CreateService<IPublishedFile>();
+
+                var job = service.SendMessage(x => x.GetDetails(pubFileRequest)).ToTask();
+                job.Wait(token);
+
+                return job.Result.GetDeserializedResponse<CPublishedFile_GetDetails_Response>()
+                          .publishedfiledetails.FirstOrDefault();
             }
-            catch { return null; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, $"Failed to get details for file {publishedfileid}");
+                return null;
+            }
         }
         public Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> GetAppInfo(
             IEnumerable<uint> appids, int timeoutSeconds = DefaultSteamTimeoutSeconds)
@@ -226,6 +241,7 @@ namespace SteamCommon
         private void RunWaitCallbacks(TimeSpan? waitTime = null)
         {
             manager.RunWaitCallbacks(waitTime ?? TimeSpan.FromSeconds(1));
+            Callbacks.CancelToken.ThrowIfCancellationRequested();
         }
         private void OnPICSProductInfo(SteamApps.PICSProductInfoCallback callback)
         {
@@ -274,6 +290,10 @@ namespace SteamCommon
             Callbacks.InvokeProgressUpdate(ResourceProvider.GetResource("LOCSEU_SteamLoggedOn").ToString());
             Callbacks.InvokeLoggedOn(true);
             loggedOn = true;
+        }
+        private void OnCanceled()
+        {
+            Callbacks.InvokeProgressUpdate("Aborting operation...");
         }
     }
 }

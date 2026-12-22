@@ -38,18 +38,19 @@ namespace GoldbergCommon
             string gameSettingsPath = Path.Combine(pluginPath, "GamesInfo", game.Appid);
             string gameSteamSettingsPath = Path.Combine(gameSettingsPath, "steam_settings");
 
-            GlobalProgressOptions progressOptions = new GlobalProgressOptions("Steam Emu Utility", false);
+            GlobalProgressOptions progressOptions = new GlobalProgressOptions("Steam Emu Utility", true);
             progressOptions.IsIndeterminate = true;
 
             var tasks = new List<Task>();
 
-            PlayniteApi.Dialogs.ActivateGlobalProgress((progress) =>
+            var progressDialog = PlayniteApi.Dialogs.ActivateGlobalProgress((progress) =>
             {
                 progress.Text = string.Format(ResourceProvider.GetString("LOCSEU_Processing"), game.Name);
 
-                Action<string> progressUpdateHandler = (a) => progress.Text = a;
+                void progressUpdateHandler(string a) => progress.Text = a;
                 steam.Callbacks.OnProgressUpdate += progressUpdateHandler;
-
+                steam.Callbacks.SetCancelToken(progress.CancelToken);
+                progress.CancelToken.Register(steam.Callbacks.InvokeCancel);
                 if (game.GenerateAllInfo)
                 {
                     CheckAppInfo(game, steam);
@@ -65,7 +66,14 @@ namespace GoldbergCommon
                     CheckAppInfo(game, steam);
                 }
                 steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
+                progress.CancelToken.ThrowIfCancellationRequested();
             }, progressOptions);
+
+            if (progressDialog.Error != null)
+            {
+                PlayniteApi.Dialogs.ShowErrorMessage(progressDialog.Error.Message);
+                return;
+            }
 
             if (game.AppInfo == null)
             {
@@ -73,12 +81,12 @@ namespace GoldbergCommon
                 return;
             }
 
-            progressOptions.Cancelable = true;
-
-            PlayniteApi.Dialogs.ActivateGlobalProgress(async (progress) =>
+            progressDialog = PlayniteApi.Dialogs.ActivateGlobalProgress(async (progress) =>
             {
                 Action<string> progressUpdateHandler = (a) => progress.Text = a;
                 steam.Callbacks.OnProgressUpdate += progressUpdateHandler;
+                steam.Callbacks.SetCancelToken(progress.CancelToken);
+                progress.CancelToken.Register(steam.Callbacks.InvokeCancel);
 
                 if (game.GenerateAllInfo)
                 {
@@ -129,16 +137,18 @@ namespace GoldbergCommon
 
                 while (!Task.WhenAll(tasks).IsCompleted)
                 {
-                    if (progress.CancelToken.IsCancellationRequested)
-                    {
-                        break;
-                    }
+                    progress.CancelToken.ThrowIfCancellationRequested();
                     await Task.Delay(500);
                 }
 
                 await Task.WhenAll(tasks);
                 steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
             }, progressOptions);
+
+            if (progressDialog.Error != null)
+            {
+                PlayniteApi.Dialogs.ShowErrorMessage(progressDialog.Error.Message);
+            }
         }
 
         private static void GenerateSupportedLanguages(string gameSteamSettingsPath, GoldbergGame game, GlobalProgressActionArgs progress)

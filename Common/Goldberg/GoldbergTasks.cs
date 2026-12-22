@@ -121,16 +121,12 @@ namespace GoldbergCommon
                         {
                             Action<string> progressUpdateHandler = (a) => progress.Text = a;
                             steam.Callbacks.OnProgressUpdate += progressUpdateHandler;
+                            steam.Callbacks.SetCancelToken(progress.CancelToken);
+                            progress.CancelToken.Register(steam.Callbacks.InvokeCancel);
 
-                            progress.CancelToken.Register(() =>
-                            {
-                                steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
-                                steam.Dispose();
-                                return;
-                            });
                             DlcManager.GenerateDLC(game.Appid, steam, progress, apiKey, pluginPath);
                             steam.Callbacks.OnProgressUpdate -= progressUpdateHandler;
-                        }, new GlobalProgressOptions("Steam Emu Utility", false));
+                        }, new GlobalProgressOptions("Steam Emu Utility", true));
                     }
                 }
                 if (DlcManager.HasDLC(pluginPath, game.Appid))
