@@ -40,24 +40,32 @@ namespace SteamCommon
         }
         public static void UpdateCache(string pluginpath, string apiKey)
         {
-            var client = new HttpClient();
-            client.DefaultRequestHeaders.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("gzip"));
-            string path = Path.Combine(pluginpath, "DLCCache.json");
-            string json;
-            int lastappid;
-            ApplistDetails applist;
-            if (FileSystem.FileExists(path)) ///Check if file exists, update it.
+            try
             {
-                FileInfo fileInfo = new FileInfo(path);
-                fileInfo.LastWriteTime = DateTime.Now;
-                applist = Serialization.FromJsonFile<ApplistDetails>(path);
-                lastappid = applist.Applist.LastAppid;
-                do
+                var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+                client.DefaultRequestHeaders.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("gzip"));
+                string path = Path.Combine(pluginpath, "DLCCache.json");
+                string json;
+                int lastappid;
+                ApplistDetails applist;
+                if (FileSystem.FileExists(path)) ///Check if file exists, update it.
                 {
-                    var response = lastappid > 0 ? client.GetAsync(getapplistUrl + apiKey + "&last_appid=" + lastappid.ToString()).Result :
-                        client.GetAsync(getapplistUrl + apiKey).Result;
-                    if (response.IsSuccessStatusCode)
+                    FileInfo fileInfo = new FileInfo(path);
+                    fileInfo.LastWriteTime = DateTime.Now;
+                    applist = Serialization.FromJsonFile<ApplistDetails>(path);
+                    if (applist?.Applist?.Apps == null)
                     {
+                        return;
+                    }
+                    lastappid = applist.Applist.LastAppid;
+                    do
+                    {
+                        var response = lastappid > 0 ? client.GetAsync(getapplistUrl + apiKey + "&last_appid=" + lastappid.ToString()).Result :
+                            client.GetAsync(getapplistUrl + apiKey).Result;
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            return;
+                        }
                         var content = response.Content.ReadAsStreamAsync().Result;
                         using (var decompressionStream = new GZipStream(content, CompressionMode.Decompress))
                         using (var reader = new StreamReader(decompressionStream, Encoding.UTF8))
@@ -65,56 +73,62 @@ namespace SteamCommon
                             json = reader.ReadToEnd();
                         }
                         var app = Serialization.FromJson<ApplistDetails>(json);
-                        if (app.Applist.Apps == null)
+                        if (app?.Applist?.Apps == null)
                         {
                             return;
                         }
                         applist.Applist.HaveMoreResults = app.Applist.HaveMoreResults;
                         applist.Applist.LastAppid = app.Applist.LastAppid;
                         applist.Applist.Apps.AddRange(app.Applist.Apps);
-                        applist.Applist.LastAppid = app.Applist.LastAppid;
-                        applist.Applist.HaveMoreResults = app.Applist.HaveMoreResults;
-                        if (!app.Applist.HaveMoreResults)
+                        if (!app.Applist.HaveMoreResults || app.Applist.LastAppid <= lastappid)
                         {
-                            applist.Applist.LastAppid = app.Applist.Apps.Last().Appid;
+                            applist.Applist.LastAppid = applist.Applist.Apps.Last().Appid;
                             break;
                         }
+                        lastappid = app.Applist.LastAppid;
+                    } while (true);
+                    if (!FileSystem.DirectoryExists(Path.GetDirectoryName(path)))
+                    {
+                        FileSystem.CreateDirectory(Path.GetDirectoryName(path));
                     }
-                } while (true);
-                if (!FileSystem.DirectoryExists(Path.GetDirectoryName(path)))
-                {
-                    FileSystem.CreateDirectory(Path.GetDirectoryName(path));
+                    FileSystem.WriteStringToFile(path, Serialization.ToJson(applist, true));
+                    return;
                 }
-                FileSystem.WriteStringToFile(path, Serialization.ToJson(applist, true));
-                return;
+            }
+            catch
+            {
             }
         }
         public static void GenerateCache(string pluginpath, string apiKey)
         {
-            var client = new HttpClient();
-            client.DefaultRequestHeaders.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("gzip"));
-            string path = Path.Combine(pluginpath, "DLCCache.json");
-            string json;
-            int lastappid = 0;
-            ApplistDetails applist;
+            try
             {
-                applist = new ApplistDetails();
-                if (applist.Applist == null)
+                var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+                client.DefaultRequestHeaders.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("gzip"));
+                string path = Path.Combine(pluginpath, "DLCCache.json");
+                string json;
+                int lastappid = 0;
+                ApplistDetails applist;
                 {
-                    applist.Applist = new ApplistDetails.ApplistData();
-                }
-
-                // Check if applist.Applist.Apps is null and initialize if necessary
-                if (applist.Applist.Apps == null)
-                {
-                    applist.Applist.Apps = new List<ApplistDetails.ApplistData.AppsData>();
-                }
-                do
-                {
-                    var response = lastappid > 0 ? client.GetAsync(getapplistUrl + apiKey + "&last_appid=" + lastappid.ToString()).Result :
-                        client.GetAsync(getapplistUrl + apiKey).Result;
-                    if (response.IsSuccessStatusCode)
+                    applist = new ApplistDetails();
+                    if (applist.Applist == null)
                     {
+                        applist.Applist = new ApplistDetails.ApplistData();
+                    }
+
+                    // Check if applist.Applist.Apps is null and initialize if necessary
+                    if (applist.Applist.Apps == null)
+                    {
+                        applist.Applist.Apps = new List<ApplistDetails.ApplistData.AppsData>();
+                    }
+                    do
+                    {
+                        var response = lastappid > 0 ? client.GetAsync(getapplistUrl + apiKey + "&last_appid=" + lastappid.ToString()).Result :
+                            client.GetAsync(getapplistUrl + apiKey).Result;
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            break;
+                        }
                         var content = response.Content.ReadAsStreamAsync().Result;
                         using (var decompressionStream = new GZipStream(content, CompressionMode.Decompress))
                         using (var reader = new StreamReader(decompressionStream, Encoding.UTF8))
@@ -122,22 +136,28 @@ namespace SteamCommon
                             json = reader.ReadToEnd();
                         }
                         var app = Serialization.FromJson<ApplistDetails>(json);
-                        applist.Applist.HaveMoreResults = app.Applist.HaveMoreResults;
-                        applist.Applist.LastAppid = app.Applist.LastAppid;
-                        applist.Applist.Apps.AddRange(app.Applist.Apps);
-                        if (app.Applist.Apps == null)
+                        if (app?.Applist?.Apps == null)
                         {
                             return;
                         }
-                        lastappid = app.Applist.LastAppid;
-                        if (!app.Applist.HaveMoreResults)
+                        applist.Applist.HaveMoreResults = app.Applist.HaveMoreResults;
+                        applist.Applist.LastAppid = app.Applist.LastAppid;
+                        applist.Applist.Apps.AddRange(app.Applist.Apps);
+                        if (!app.Applist.HaveMoreResults || app.Applist.LastAppid <= lastappid)
                         {
-                            applist.Applist.LastAppid = app.Applist.Apps.Last().Appid;
+                            applist.Applist.LastAppid = applist.Applist.Apps.Last().Appid;
                             break;
                         }
+                        lastappid = app.Applist.LastAppid;
+                    } while (true);
+                    if (applist.Applist.Apps.Any())
+                    {
+                        FileSystem.WriteStringToFile(path, Serialization.ToJson(applist, true));
                     }
-                } while (true);
-                FileSystem.WriteStringToFile(path, Serialization.ToJson(applist, true));
+                }
+            }
+            catch
+            {
             }
         }
     }

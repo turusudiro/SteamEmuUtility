@@ -140,7 +140,15 @@ namespace SteamCommon
         {
             if (!loggedOn)
             {
-                AnonymousLogin();
+                try
+                {
+                    AnonymousLogin();
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "Unable to connect to Steam to get published file details.");
+                    return null;
+                }
             }
 
             Callbacks.InvokeProgressUpdate($"{ResourceProvider.GetString("LOCSEU_Downloading")} publisedfileid {publishedfileid}");
