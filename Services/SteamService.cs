@@ -1,7 +1,7 @@
 ﻿using Playnite.SDK;
 using SteamCommon.Models;
 using SteamKit2;
-using SteamKit2.Unified.Internal;
+using SteamKit2.Internal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -67,8 +67,9 @@ namespace SteamCommon
         public SteamService()
         {
             Callbacks = new SteamCallback();
-            
-            steamClient = new SteamClient(System.Net.Sockets.ProtocolType.Udp);
+
+            var configuration = SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.WebSocket));
+            steamClient = new SteamClient(configuration);
             steamApps = steamClient.GetHandler<SteamApps>();
             steamUser = steamClient.GetHandler<SteamUser>();
             manager = new CallbackManager(steamClient);
@@ -182,7 +183,7 @@ namespace SteamCommon
 
                 try
                 {
-                    steamApps.PICSGetProductInfo(appids, new List<uint>());
+                    steamApps.PICSGetProductInfo(appids.Select(id => new SteamApps.PICSRequest(id)), new List<SteamApps.PICSRequest>());
                     isRunning = true;
                     WaitForPicsResponse(timeoutSeconds);
                     return PICSProductInfo ?? new Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo>();
@@ -211,7 +212,7 @@ namespace SteamCommon
 
                 try
                 {
-                    steamApps.PICSGetProductInfo(appid, null);
+                    steamApps.PICSGetProductInfo(new SteamApps.PICSRequest(appid), null);
                     isRunning = true;
                     WaitForPicsResponse(timeoutSeconds);
                     return PICSProductInfo ?? new Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo>();
@@ -260,11 +261,6 @@ namespace SteamCommon
         }
         private void OnConnected(SteamClient.ConnectedCallback callback)
         {
-            if (callback.Result != EResult.OK)
-            {
-                connecting = false;
-                return;
-            }
             connecting = false;
             connected = true;
         }
