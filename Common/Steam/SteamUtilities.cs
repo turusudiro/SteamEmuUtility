@@ -91,25 +91,35 @@ namespace SteamCommon
 
             if (!string.IsNullOrEmpty(gameName) && apiKeyExists)
             {
-                string AlphaNumOnlyRegex = "[^0-9a-zA-Z]+";
-                if (!string.IsNullOrEmpty(apiKey) && !IStoreService.CacheExists(pluginPath))
+                try
                 {
-                    steam.Callbacks.InvokeProgressUpdate(ResourceProvider.GetString("LOCSEU_DownloadingDLCCache"));
-                    IStoreService.GenerateCache(pluginPath, apiKey);
+                    string AlphaNumOnlyRegex = "[^0-9a-zA-Z]+";
+                    if (!string.IsNullOrEmpty(apiKey) && !IStoreService.CacheExists(pluginPath))
+                    {
+                        steam.Callbacks.InvokeProgressUpdate(ResourceProvider.GetString("LOCSEU_DownloadingDLCCache"));
+                        IStoreService.GenerateCache(pluginPath, apiKey);
+                    }
+                    if (!string.IsNullOrEmpty(apiKey) && IStoreService.Cache1Day(pluginPath))
+                    {
+                        steam.Callbacks.InvokeProgressUpdate(ResourceProvider.GetString("LOCSEU_UpdatingDLCCache"));
+                        IStoreService.UpdateCache(pluginPath, apiKey);
+                    }
+                    if (IStoreService.CacheExists(pluginPath))
+                    {
+                        var applistDetails = IStoreService.GetApplistDetails(pluginPath);
+                        if (applistDetails?.Applist?.Apps != null && applistDetails.Applist.Apps.Any(x => !string.IsNullOrEmpty(x.Name) && x.Name.IndexOf(gameName, StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            var filter = applistDetails.Applist.Apps.Where(x => !string.IsNullOrEmpty(x.Name) && Regex.Replace(x.Name, AlphaNumOnlyRegex, "")
+                            .Contains(Regex.Replace(gameName, AlphaNumOnlyRegex, ""))).ToList();
+                            DLCs.AddMissing(filter.Select(x => (uint)x.Appid));
+                            addedCount = DLCs.Count;
+                            steam.Callbacks.InvokeProgressUpdate(string.Format(ResourceProvider.GetString("LOCSEU_Adding"), addedCount + " " + "DLC"));
+                        }
+                    }
                 }
-                if (!string.IsNullOrEmpty(apiKey) && IStoreService.Cache1Day(pluginPath))
+                catch (Exception ex)
                 {
-                    steam.Callbacks.InvokeProgressUpdate(ResourceProvider.GetString("LOCSEU_UpdatingDLCCache"));
-                    IStoreService.UpdateCache(pluginPath, apiKey);
-                }
-                var applistDetails = IStoreService.GetApplistDetails(pluginPath);
-                if (applistDetails.Applist.Apps.Any(x => x.Name.IndexOf(gameName, StringComparison.OrdinalIgnoreCase) >= 0))
-                {
-                    var filter = applistDetails.Applist.Apps.Where(x => Regex.Replace(x.Name, AlphaNumOnlyRegex, "")
-                    .Contains(Regex.Replace(gameName, AlphaNumOnlyRegex, ""))).ToList();
-                    DLCs.AddMissing(filter.Select(x => (uint)x.Appid));
-                    addedCount = DLCs.Count;
-                    steam.Callbacks.InvokeProgressUpdate(string.Format(ResourceProvider.GetString("LOCSEU_Adding"), addedCount + " " + "DLC"));
+                    logger.Warn(ex, "Failed to get DLC list from Steam Web API cache.");
                 }
             }
 
