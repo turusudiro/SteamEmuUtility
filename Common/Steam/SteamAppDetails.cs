@@ -10,13 +10,19 @@ namespace SteamCommon
         private const string apiUrl = "https://store.steampowered.com/api/appdetails?appids=";
         public static AppDetailsInfo GetAppDetailsStore(string appid)
         {
-            var response = HttpDownloader.DownloadString($"{apiUrl}{appid}");
-            if (response.Length > 0)
+            try
             {
-                if (Serialization.TryFromJson(response, out Dictionary<string, AppDetailsInfo> appresult))
+                var response = HttpDownloader.DownloadString($"{apiUrl}{appid}");
+                if (!string.IsNullOrEmpty(response)
+                    && Serialization.TryFromJson(response, out Dictionary<string, AppDetailsInfo> appresult)
+                    && appresult.TryGetValue(appid, out var result))
                 {
-                    return appresult[appid];
+                    return result;
                 }
+            }
+            catch
+            {
+                return null;
             }
             return null;
         }

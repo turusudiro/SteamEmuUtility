@@ -4,6 +4,7 @@ using SteamKit2;
 using SteamKit2.Unified.Internal;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 
@@ -11,6 +12,10 @@ namespace SteamCommon
 {
     public class SteamService : IDisposable
     {
+        private static readonly ILogger logger = LogManager.GetLogger();
+        private const int DefaultSteamTimeoutSeconds = 15;
+        private readonly object appInfoLock = new object();
+
         public SteamCallback Callbacks { get; private set; }
 
         private Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> PICSProductInfo;
@@ -80,36 +85,52 @@ namespace SteamCommon
                 OnLoggedOn(callback);
             });
         }
-        public void AnonymousLogin()
+        public void AnonymousLogin(int timeoutSeconds = DefaultSteamTimeoutSeconds)
         {
-            steamClient.Connect();
+            if (loggedOn)
+            {
+                return;
+            }
+
+            var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+            var stopwatch = Stopwatch.StartNew();
 
             Callbacks.InvokeProgressUpdate(ResourceProvider.GetResource("LOCSEU_SteamConnecting").ToString());
+            steamClient.Connect();
             connecting = true;
 
-            while (!connected)
+            while (!connected && stopwatch.Elapsed < timeout)
             {
-                while (connecting)
-                {
-                    RunWaitCallbacks();
-                }
+                RunWaitCallbacks(TimeSpan.FromMilliseconds(200));
 
-                if (connected)
+                if (!connecting && !connected)
                 {
-                    connected = true;
-                }
-                else
-                {
-                    Thread.Sleep(TimeSpan.FromSeconds(5));
+                    Thread.Sleep(TimeSpan.FromMilliseconds(500));
+                    steamClient.Connect();
+                    connecting = true;
                 }
             }
+
+            if (!connected)
+            {
+                connecting = false;
+                logger.Warn($"Steam connection timed out after {timeoutSeconds} seconds.");
+                throw new TimeoutException("Unable to connect to Steam.");
+            }
+
             steamUser.LogOnAnonymous(new SteamUser.AnonymousLogOnDetails());
 
-
             Callbacks.InvokeProgressUpdate(ResourceProvider.GetResource("LOCSEU_SteamAnonymousLogging").ToString());
-            while (!loggedOn)
+            stopwatch.Restart();
+            while (!loggedOn && stopwatch.Elapsed < timeout)
             {
-                RunWaitCallbacks();
+                RunWaitCallbacks(TimeSpan.FromMilliseconds(200));
+            }
+
+            if (!loggedOn)
+            {
+                logger.Warn($"Steam anonymous logon timed out after {timeoutSeconds} seconds.");
+                throw new TimeoutException("Unable to logon to Steam anonymously.");
             }
         }
         public PublishedFileDetails GetPublishedFileDetails(ulong publishedfileid)
@@ -131,53 +152,80 @@ namespace SteamCommon
             }
             catch { return null; }
         }
-        public Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> GetAppInfo(IEnumerable<uint> appids)
+        public Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> GetAppInfo(
+            IEnumerable<uint> appids, int timeoutSeconds = DefaultSteamTimeoutSeconds)
         {
-            if (!loggedOn)
+            lock (appInfoLock)
             {
-                AnonymousLogin();
+                if (!loggedOn)
+                {
+                    AnonymousLogin(timeoutSeconds);
+                }
+
+                PICSProductInfo = null;
+                var task = manager.Subscribe<SteamApps.PICSProductInfoCallback>(OnPICSProductInfo);
+
+                try
+                {
+                    steamApps.PICSGetProductInfo(appids, new List<uint>());
+                    isRunning = true;
+                    WaitForPicsResponse(timeoutSeconds);
+                    return PICSProductInfo ?? new Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo>();
+                }
+                finally
+                {
+                    task.Dispose();
+                }
             }
-
-            var task = manager.Subscribe<SteamApps.PICSProductInfoCallback>(OnPICSProductInfo);
-
-            steamApps.PICSGetProductInfo(appids, new List<uint>());
-
-            isRunning = true;
-
-            while (isRunning)
-            {
-                RunWaitCallbacks();
-            }
-            task.Dispose();
-
-            return PICSProductInfo;
         }
-        public Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> GetAppInfo(uint appid)
+        public Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo> GetAppInfo(
+            uint appid, int timeoutSeconds = DefaultSteamTimeoutSeconds)
         {
-            if (!loggedOn)
+            lock (appInfoLock)
             {
-                AnonymousLogin();
+                if (!loggedOn)
+                {
+                    AnonymousLogin(timeoutSeconds);
+                }
+
+                PICSProductInfo = null;
+                var task = manager.Subscribe<SteamApps.PICSProductInfoCallback>(callback =>
+                {
+                    OnPICSProductInfo(callback);
+                });
+
+                try
+                {
+                    steamApps.PICSGetProductInfo(appid, null);
+                    isRunning = true;
+                    WaitForPicsResponse(timeoutSeconds);
+                    return PICSProductInfo ?? new Dictionary<uint, SteamApps.PICSProductInfoCallback.PICSProductInfo>();
+                }
+                finally
+                {
+                    task.Dispose();
+                }
             }
-
-            var task = manager.Subscribe<SteamApps.PICSProductInfoCallback>(callback =>
-            {
-                OnPICSProductInfo(callback);
-            });
-            steamApps.PICSGetProductInfo(appid, null);
-
-            isRunning = true;
-
-            while (isRunning)
-            {
-                RunWaitCallbacks();
-            }
-            task.Dispose();
-
-            return PICSProductInfo;
         }
-        private void RunWaitCallbacks()
+        private void WaitForPicsResponse(int timeoutSeconds)
         {
-            manager.RunWaitCallbacks(TimeSpan.FromSeconds(1));
+            var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+            var stopwatch = Stopwatch.StartNew();
+
+            while (isRunning && stopwatch.Elapsed < timeout)
+            {
+                RunWaitCallbacks(TimeSpan.FromMilliseconds(200));
+            }
+
+            if (isRunning)
+            {
+                isRunning = false;
+                logger.Warn($"Steam PICS request timed out after {timeoutSeconds} seconds.");
+            }
+        }
+        private void RunWaitCallbacks(TimeSpan? waitTime = null)
+        {
+            manager.RunWaitCallbacks(waitTime ?? TimeSpan.FromSeconds(1));
         }
         private void OnPICSProductInfo(SteamApps.PICSProductInfoCallback callback)
         {

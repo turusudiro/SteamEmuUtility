@@ -107,7 +107,10 @@ namespace SteamEmuUtility.ViewModels.Goldberg
                         CheckSteam();
                         x.AppInfo = SteamUtilities.GetApp(uint.Parse(x.Appid), steam);
 
-                        x.ConfigsEmu.CloudSaveAvailable = x.AppInfo.CloudSaveAvailable && !x.AppInfo.CloudSaveConfigured;
+                        x.ConfigsEmu.CloudSaveAvailable = x.AppInfo != null
+                            && x.AppInfo.CloudSaveAvailable
+                            && !x.AppInfo.CloudSaveConfigured;
+
 
                         progress.IsIndeterminate = false;
                     }
